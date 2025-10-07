@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IoT Control Panel</title>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        body { font-family: sans-serif; background-color: #f0f2f5; margin: 20px; }
+        .container { max-width: 600px; margin: auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        h1, h2 { text-align: center; color: #333; }
+        .sensor-display { text-align: center; margin: 20px 0; padding: 15px; background-color: #e9ecef; border-radius: 8px; }
+        .sensor-display span { font-size: 1.2em; margin: 0 15px; }
+        .device { display: flex; justify-content: space-between; align-items: center; padding: 15px; border-bottom: 1px solid #eee; }
+        .device:last-child { border-bottom: none; }
+        .device-name { font-size: 1.1em; font-weight: bold; }
+        button { padding: 8px 12px; border: none; border-radius: 4px; cursor: pointer; font-size: 0.9em; }
+        .on { background-color: #28a745; color: white; }
+        .off { background-color: #6c757d; color: white; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        function App() {
+            const [devices, setDevices] = useState([]);
+            const [sensorData, setSensorData] = useState({ temperature: null, humidity: null });
+            
+            // ID của thiết bị phần cứng chứa cảm biến (phải khớp với ID trong CSDL và code ESP32)
+            const SENSOR_HARDWARE_ID = "esp32-phong-khach-01"; 
+            const API_BASE_URL = 'http://localhost:8080/api';
+
+            const fetchData = () => {
+                fetch(`${API_BASE_URL}/devices`)
+                    .then(response => response.json())
+                    .then(data => {
+                        // Lọc ra các thiết bị có thể điều khiển (không phải là cảm biến)
+                        const controllableDevices = data.filter(d => d.deviceId !== SENSOR_HARDWARE_ID);
+                        setDevices(controllableDevices);
+
+                        // Tìm thiết bị chứa cảm biến trong danh sách
+                        const sensorDevice = data.find(d => d.deviceId === SENSOR_HARDWARE_ID);
+                        if (sensorDevice) {
+                            setSensorData({
+                                temperature: sensorDevice.temperature,
+                                humidity: sensorDevice.humidity
+                            });
+                        }
+                    })
+                    .catch(error => console.error('Lỗi khi lấy dữ liệu:', error));
+            };
+
+            useEffect(() => {
+                fetchData(); // Tải lần đầu
+                const interval = setInterval(fetchData, 5000); // Cập nhật mỗi 5 giây
+                return () => clearInterval(interval);
+            }, []);
+
+            const handleToggle = (deviceId) => {
+                fetch(`${API_BASE_URL}/devices/${deviceId}/toggle`, { method: 'POST' })
+                    .then(response => response.json())
+                    .then(updatedDevice => {
+                         // Cập nhật lại trạng thái ngay lập tức để giao diện phản hồi nhanh
+                         setDevices(prevDevices => 
+                            prevDevices.map(device => 
+                                device.deviceId === updatedDevice.deviceId ? updatedDevice : device
+                            )
+                        );
+                    })
+                    .catch(error => console.error('Lỗi khi bật/tắt thiết bị:', error));
+            };
+
+            return (
+                <div className="container">
+                    <h1>Bảng Điều Khiển IoT</h1>
+
+                    {/* KHU VỰC HIỂN THỊ CẢM BIẾN RIÊNG BIỆT */}
+                    <h2>Trạng Thái Môi Trường</h2>
+                    <div className="sensor-display">
+                        <span>
+                            🌡️ Nhiệt độ: {sensorData.temperature !== null ? `${sensorData.temperature.toFixed(1)}°C` : 'Chờ dữ liệu...'}
+                        </span>
+                        <span>
+                            💧 Độ ẩm: {sensorData.humidity !== null ? `${sensorData.humidity.toFixed(1)}%` : 'Chờ dữ liệu...'}
+                        </span>
+                    </div>
+                    
+                    <hr/>
+
+                    <h2>Điều Khiển Thiết Bị</h2>
+                    <div className="device-list">
+                        {devices.length > 0 ? devices.map(device => (
+                            <div key={device.id} className="device">
+                                <span className="device-name">{device.name}</span>
+                                <button 
+                                    className={device.state ? 'on' : 'off'}
+                                    onClick={() => handleToggle(device.deviceId)}
+                                >
+                                    {device.state ? 'BẬT' : 'TẮT'}
+                                </button>
+                            </div>
+                        )) : <p>Không có thiết bị điều khiển nào.</p>}
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
